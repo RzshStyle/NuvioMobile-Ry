@@ -81,6 +81,23 @@ object AndroidAppUpdaterPlatform {
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val destination = File(File(context.cacheDir, "updates"), safeName)
             destination.parentFile?.mkdirs()
+            // The same build downloaded on an earlier launch (install not confirmed yet) is reused.
+            if (expectedSha256 != null && destination.exists()) {
+                val existing = MessageDigest.getInstance("SHA-256")
+                destination.inputStream().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        existing.update(buffer, 0, read)
+                    }
+                }
+                val hex = existing.digest().joinToString("") { "%02x".format(it) }
+                if (UpdateChecksum.matches(expectedSha256, hex)) {
+                    onProgress(destination.length(), destination.length())
+                    return@runCatching destination.absolutePath
+                }
+            }
             if (destination.exists()) {
                 destination.delete()
             }

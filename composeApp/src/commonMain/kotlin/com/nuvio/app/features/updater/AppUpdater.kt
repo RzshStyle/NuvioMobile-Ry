@@ -56,6 +56,7 @@ class AppUpdaterController internal constructor(
     val uiState: StateFlow<AppUpdaterUiState> = _uiState.asStateFlow()
 
     private var autoCheckStarted = false
+    private val autoUpdates = UpdateConfig.RY_UPDATE_URL.isNotBlank() && !UpdateConfig.IS_TEST_BUILD
     private var updateCheckJob: Job? = null
     private var downloadJob: Job? = null
 
@@ -136,6 +137,13 @@ class AppUpdaterController internal constructor(
 
                 if (showNoUpdateFeedback && !remoteNewer) {
                     NuvioToastController.show(noUpdateMessage(channel))
+                }
+
+                // Ry builds update themselves: download a newer build straight away (the banner shows
+                // the progress) and open Android's installer when it's done. Android still asks the
+                // user to confirm. A version the user chose to skip is left alone.
+                if (autoUpdates && remoteNewer && !ignored && !AppUpdaterPlatform.isDebugBuild) {
+                    downloadUpdate()
                 }
             }.onFailure { error ->
                 _uiState.update { state ->

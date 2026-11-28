@@ -1,5 +1,6 @@
 package com.nuvio.app.features.updater
 
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -54,8 +55,56 @@ internal object AppUpdaterRepository {
         isLenient = true
     }
 
-    suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> =
-        if (UpdateConfig.IS_TEST_BUILD) getLatestTestUpdate() else getLatestGitHubUpdate(channel)
+    suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = when {
+        UpdateConfig.IS_TEST_BUILD -> getLatestTestUpdate()
+        UpdateConfig.RY_UPDATE_URL.isNotBlank() -> getLatestRyUpdate()
+        else -> getLatestGitHubUpdate(channel)
+    }
+
+    /**
+     * Ry builds: the fixed plus-phone-test release carries a version file next to the APK
+     * ({"versionName": "1.1.0-ry.57+beta.3", "versionCode": 57, "apk": {"name", "url", "size", "sha256"}}).
+     */
+    private suspend fun getLatestRyUpdate(): Result<AppUpdate> = runCatching {
+        val response = httpRequestRaw(
+            method = "GET",
+            url = UpdateConfig.RY_UPDATE_URL,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Cache-Control" to "no-cache",
+                "User-Agent" to "NuvioMobile",
+            ),
+            body = "",
+        )
+        currentCoroutineContext().ensureActive()
+        // 404: the release is being replaced by a new build right now, or there is none yet.
+        if (response.status == 404) throw NoChannelReleaseException()
+        if (response.status !in 200..299) {
+            error(getString(Res.string.updates_github_api_error, response.status))
+        }
+        selectRyUpdate(response.body, AppVersionConfig.VERSION_CODE.toLong()) ?: throw NoChannelReleaseException()
+    }
+
+    internal fun selectRyUpdate(responseBody: String, installedVersionCode: Long): AppUpdate? {
+        val manifest = json.decodeFromString<TestBuildManifestDto>(responseBody)
+        val apk = manifest.apk ?: return null
+        val version = manifest.versionName?.takeIf { VersionUtils.parse(it) != null } ?: return null
+        // An older build (a lower version code) is never offered.
+        val code = manifest.versionCode
+        if (code != null && code <= installedVersionCode) return null
+        // Only GitHub release downloads are followed.
+        val url = apk.url?.takeIf { it.startsWith("https://github.com/") } ?: return null
+        return AppUpdate(
+            tag = version,
+            title = "Nuvio + IPTV $version",
+            notes = manifest.notes.orEmpty(),
+            releaseUrl = null,
+            assetName = apk.name?.takeIf { it.isNotBlank() } ?: "NuvioPlus-Phone.apk",
+            assetUrl = url,
+            assetSizeBytes = apk.size,
+            sha256 = UpdateChecksum.fromDigest(apk.sha256),
+        )
+    }
 
     /** The test app asks the private test service (tester key) instead of GitHub. */
     private suspend fun getLatestTestUpdate(): Result<AppUpdate> = runCatching {

@@ -52,13 +52,24 @@ jobs:
             echo "NUVIO_RELEASE_KEY_PASSWORD=ryfork-public"
           } >> local.properties
 
+      - name: Version
+        # A version the in-app updater can compare: Nuvio's base ("1.1.0-beta.3") becomes
+        # "1.1.0-ry.<run>+beta.3", so every new run is newer than the last.
+        run: |
+          base=$(grep -m1 '^MARKETING_VERSION=' iosApp/Configuration/Version.xcconfig | cut -d= -f2 | tr -d '[:space:]')
+          core=${base%%-*}; core=${core%%+*}
+          pre=${base#"$core"}; pre=${pre#-}; pre=${pre%%+*}
+          name="${core}-ry.${{ github.run_number }}${pre:++$pre}"
+          echo "RY_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "Version: $name"
+
       - name: Build APK
         run: |
           set -o pipefail
           chmod +x gradlew
           sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx6144M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1024m/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx5120M/' gradle.properties
           echo 'org.gradle.workers.max=3' >> gradle.properties
-          ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.versionName="ry.${{ github.run_number }}" -Pnuvio.app.versionCode="${{ github.run_number }}" --stacktrace --console=plain 2>&1 | tee build.log
+          ./gradlew :androidApp:assembleFullRelease -Pnuvio.app.versionName="$RY_VERSION_NAME" -Pnuvio.app.versionCode="${{ github.run_number }}" -Pnuvio.app.ryUpdateUrl="https://github.com/${GITHUB_REPOSITORY}/releases/download/plus-phone-test/version.json" --stacktrace --console=plain 2>&1 | tee build.log
 
       - name: Publish build log to ry/ci-logs
         if: always()
@@ -79,7 +90,16 @@ jobs:
           [ -n "$src" ] || src=$(find androidApp/build/outputs/apk/full/release -name "*universal*.apk" | head -n 1)
           [ -n "$src" ] || src=$(find androidApp/build/outputs/apk/full/release -name "*.apk" | head -n 1)
           cp "$src" NuvioPlus-Phone.apk
+          # The version file the app checks on launch to find this build (see AppUpdaterRepository).
+          jq -n --arg name "$RY_VERSION_NAME" --argjson code "${{ github.run_number }}" \
+            --arg notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}." \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/plus-phone-test/NuvioPlus-Phone.apk" \
+            --arg sha "$(sha256sum NuvioPlus-Phone.apk | cut -d' ' -f1)" \
+            --argjson size "$(stat -c%s NuvioPlus-Phone.apk)" \
+            '{versionName: $name, versionCode: $code, notes: $notes,
+              apk: {name: "NuvioPlus-Phone.apk", url: $url, size: $size, sha256: $sha}}' > version.json
+          cat version.json
           gh release delete plus-phone-test --yes --cleanup-tag 2>/dev/null || true
-          gh release create plus-phone-test NuvioPlus-Phone.apk --prerelease --target "$GITHUB_SHA" \
-            --title "Nuvio + IPTV (Ry) phone build" \
+          gh release create plus-phone-test NuvioPlus-Phone.apk version.json --prerelease --target "$GITHUB_SHA" \
+            --title "Nuvio + IPTV (Ry) phone build $RY_VERSION_NAME" \
             --notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Download NuvioPlus-Phone.apk and install it on your phone."
