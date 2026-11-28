@@ -92,7 +92,7 @@ jobs:
           cp "$src" NuvioPlus-Phone.apk
           # The version file the app checks on launch to find this build (see AppUpdaterRepository).
           jq -n --arg name "$RY_VERSION_NAME" --argjson code "${{ github.run_number }}" \
-            --arg notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}." \
+            --arg notes "$(git log -1 --format=%s) (built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7})" \
             --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/plus-phone-test/NuvioPlus-Phone.apk" \
             --arg sha "$(sha256sum NuvioPlus-Phone.apk | cut -d' ' -f1)" \
             --argjson size "$(stat -c%s NuvioPlus-Phone.apk)" \
