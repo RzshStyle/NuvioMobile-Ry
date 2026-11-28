@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Live TV settings › Channel filter: keep or hide channels by the tag their group or name starts with (UK, US, 4K…) -->
+    <string name="livetv_filter_title">Channel filter</string>
+    <string name="livetv_filter_row_off">Off. Keep or hide channels by the tag their group or name starts with, like UK, US or 4K</string>
+    <string name="livetv_filter_row_keep">Keeping only: %1$s</string>
+    <string name="livetv_filter_row_hide">Hiding: %1$s</string>
+    <string name="livetv_filter_description">Tick tags found at the start of your group names. Filtered channels are left out of Live TV, the guide, Sports and search.</string>
+    <string name="livetv_filter_hide_mode">Hide ticked tags instead</string>
+    <string name="livetv_filter_hide_mode_description">Off: only channels with a ticked tag are kept. On: those channels are left out</string>
+    <string name="livetv_filter_add_placeholder">Add your own, e.g. UK, 8K</string>
+    <string name="livetv_filter_add">Add</string>
+    <string name="livetv_filter_clear">Untick all</string>
+    <string name="livetv_filter_loading">Looking for tags in your groups…</string>
+    <string name="livetv_filter_none_found">No tags found in your group names yet. Type one above.</string>
+    <string name="livetv_filter_typed">Added by you</string>
+    <plurals name="livetv_filter_channels">
+        <item quantity="one">%d channel</item>
+        <item quantity="other">%d channels</item>
+    </plurals>
+</resources>

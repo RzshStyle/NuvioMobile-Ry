@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FilterList
+import nuvio.composeapp.generated.resources.livetv_filter_title
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Dns
@@ -512,6 +514,7 @@ internal fun hoursLabel(h: Int): String = when {
 
 private sealed interface LiveDialog {
     data object AddM3u : LiveDialog
+    data object ChannelFilter : LiveDialog
     data object Dns : LiveDialog
     data object AddXtream : LiveDialog
     data object AddStalker : LiveDialog
@@ -830,6 +833,14 @@ private fun LiveTvSettingsBody(isTablet: Boolean, onlyRecordings: Boolean = fals
                     checked = settings.cleanGroupNames,
                     isTablet = isTablet,
                     onCheckedChange = { on -> update { it.copy(cleanGroupNames = on) } },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.livetv_filter_title),
+                    description = channelFilterSummary(settings),
+                    icon = Icons.Filled.FilterList,
+                    isTablet = isTablet,
+                    onClick = { dialog = LiveDialog.ChannelFilter },
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
@@ -1369,6 +1380,7 @@ private fun LiveTvSettingsBody(isTablet: Boolean, onlyRecordings: Boolean = fals
     when (val d = dialog) {
         null -> Unit
         LiveDialog.AddM3u -> M3uForm(null, onDismiss = close)
+        LiveDialog.ChannelFilter -> ChannelFilterDialog(settings, onDismiss = close)
         LiveDialog.AddXtream -> XtreamForm(null, onDismiss = close)
         LiveDialog.AddStalker -> StalkerForm(null, onDismiss = close)
         LiveDialog.AddEpg -> EpgForm(null, onDismiss = close)

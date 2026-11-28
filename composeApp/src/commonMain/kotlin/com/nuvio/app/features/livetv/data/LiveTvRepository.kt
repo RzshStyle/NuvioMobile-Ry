@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv.data
 
+import com.nuvio.app.features.livetv.model.GroupPrefixFilter
 import com.nuvio.app.features.livetv.model.CatchupInfo
 import com.nuvio.app.features.livetv.stalker.StalkerGateway
 import com.nuvio.app.features.livetv.stalker.StalkerCatalogCache
@@ -167,6 +168,62 @@ internal object LiveTvRepository {
 
     fun refreshEpgOnly() {
         scope.launch { runCatching { refreshInternal(forcePlaylists = false, forceEpg = true) } }
+    }
+
+    // ------------------------------------------------------------ channel filter tags
+    /** Tags found at the start of each playlist's group names, with channel counts: "playlist\ttag\tcount" lines. */
+    private val groupTagsFileName = "group_tags.tsv"
+    private var groupTagsCache: MutableMap<String, Map<String, Int>>? = null
+
+    private fun readGroupTags(): MutableMap<String, Map<String, Int>> = groupTagsCache ?: runCatching {
+        val out = HashMap<String, MutableMap<String, Int>>()
+        LiveTvFiles.readSmall(LiveTvDirs.STATE, groupTagsFileName)?.lineSequence()?.forEach { line ->
+            val parts = line.split('\t')
+            if (parts.size == 3) out.getOrPut(parts[0]) { HashMap() }[parts[1]] = parts[2].toIntOrNull() ?: 0
+            else if (parts.size == 1 && parts[0].isNotEmpty()) out.getOrPut(parts[0]) { HashMap() }
+        }
+        HashMap<String, Map<String, Int>>(out)
+    }.getOrElse { HashMap() }.also { groupTagsCache = it }
+
+    private fun saveGroupTags(playlistId: String, counts: Map<String, Int>) {
+        val all = readGroupTags()
+        if (all[playlistId] == counts) return
+        all[playlistId] = HashMap(counts)
+        runCatching {
+            LiveTvFiles.writeSmall(LiveTvDirs.STATE, groupTagsFileName, buildString {
+                all.forEach { (pl, m) ->
+                    if (m.isEmpty()) append(pl).append('\n')
+                    m.forEach { (t, n) -> append(pl).append('\t').append(t).append('\t').append(n).append('\n') }
+                }
+            })
+        }
+    }
+
+    /**
+     * Tags at the start of group names (UK, US, 4K…) across your switched-on playlists, most
+     * channels first. A playlist not read since this list existed is worked out from its
+     * channels on screen.
+     */
+    suspend fun groupTags(): List<Pair<String, Int>> = withContext(Dispatchers.Default) {
+        val on = prefs.currentPlaylists().filter { it.liveEnabled }.map { it.id }
+        val saved = HashMap(readGroupTags())
+        val total = HashMap<String, Int>()
+        val missing = on.filter { it !in saved }.toHashSet()
+        on.forEach { id -> saved[id]?.forEach { (t, n) -> total[t] = (total[t] ?: 0) + n } }
+        if (missing.isNotEmpty()) {
+            _channels.value.forEach { c ->
+                if (c.sourceId in missing) GroupPrefixFilter.detectTag(c.group)?.let { total[it] = (total[it] ?: 0) + 1 }
+            }
+        }
+        total.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key to it.value }
+    }
+
+    /** Channel filter changed: saved, then the channel list is made again with it. */
+    fun applyGroupFilter(mode: String, tags: List<String>) {
+        scope.launch {
+            prefs.updateSettings { it.copy(groupFilterMode = mode, groupFilterTags = GroupPrefixFilter.joinTags(tags)) }
+            runCatching { mutex.withLock { rebuildLocked() } }
+        }
     }
 
     /** "Hide Stray Entries" switched: the channel list is made again from the downloaded playlists. */
@@ -953,7 +1010,11 @@ internal object LiveTvRepository {
             "${LiveTvFiles.size(LiveTvDirs.PLAYLISTS, f)}:${LiveTvFiles.lastModified(LiveTvDirs.PLAYLISTS, f)}" +
             // Stray entries are left out unless that's switched off. Only "off" is added, so lists
             // saved before this setting existed stay valid (they're cleaned at the next update).
-            if (prefs.currentSettings().hideStrayEntries) "" else ":stray=off"
+            (if (prefs.currentSettings().hideStrayEntries) "" else ":stray=off") +
+            // The channel filter (UK, US, 4K…): a changed filter reads the playlists again.
+            // Nothing is added while it's off, so lists saved before it existed stay valid.
+            prefs.currentSettings().let { GroupPrefixFilter.stamp(it.groupFilterMode, it.groupFilterTags) }
+                ?.let { ":filter=${it.hashCode()}" }.orEmpty()
     }
 
     private class ChannelEntryFailure(cause: Throwable) : RuntimeException(cause)
@@ -980,6 +1041,8 @@ internal object LiveTvRepository {
         val toRead = playlists.count { it.isStalker || reuseSegments[it.id] != segments[it.id] || oldBySource[it.id] == null }
         var read = 0
         var counter = 1
+        val filterSettings = prefs.currentSettings()
+        val groupFilter = GroupPrefixFilter.active(filterSettings.groupFilterMode, filterSettings.groupFilterTags)
         for (pl in playlists) {
             val file = playlistFile(pl.id)
             if (!LiveTvFiles.exists(LiveTvDirs.PLAYLISTS, file)) continue
@@ -1001,10 +1064,14 @@ internal object LiveTvRepository {
             if (pl.isStalker) {
                 val (groups, raw) = runCatching { StalkerCatalogCache.channels(pl.id) }.getOrNull() ?: continue
                 val titles = groups.associate { it.id to it.name }
+                val tagCounts = HashMap<String, Int>()
+                var filteredOut = 0
                 for (c in raw) {
+                    val group = titles[c.groupId] ?: "Uncategorized"
+                    GroupPrefixFilter.detectTag(group)?.let { tagCounts[it] = (tagCounts[it] ?: 0) + 1 }
+                    if (groupFilter != null && !groupFilter.keep(group, c.name)) { filteredOut++; continue }
                     val key = StalkerCatalogCache.channelKey(pl.id, c.id)
                     if (!usedKeys.add(key)) continue
-                    val group = titles[c.groupId] ?: "Uncategorized"
                     val given = c.number?.toIntOrNull()?.takeIf { it > 0 }
                     val number = given ?: counter
                     counter = maxOf(counter, number) + 1
@@ -1015,6 +1082,8 @@ internal object LiveTvRepository {
                         catchup = if (c.archiveEnabled && c.archiveDays > 0) CatchupInfo("stalker", null, c.archiveDays) else null,
                         stalker = c.stream, autoNumber = given == null)
                 }
+                saveGroupTags(pl.id, tagCounts)
+                if (filteredOut > 0) REPORT.add("Playlist \"${pl.name}\": channel filter left out $filteredOut channel(s)")
                 if (raw.size != pl.channelCount) prefs.updatePlaylists { list -> list.map { if (it.id == pl.id) it.copy(channelCount = raw.size) else it } }
                 continue
             }
@@ -1031,6 +1100,10 @@ internal object LiveTvRepository {
             // The playlist's own User-Agent: one shared copy for every channel with no headers of its own.
             val agent = pl.effectiveUserAgent
             val agentOnly = if (agent.isNotBlank()) mapOf("User-Agent" to agent) else emptyMap()
+            // Tags at the start of this playlist's group names (UK, US, 4K…), for the filter's list.
+            val tagCounts = HashMap<String, Int>()
+            val tagOfGroup = HashMap<String, String?>()
+            var filteredOut = 0
             val parsed = runCatching {
                 LiveTvFiles.readChunks(LiveTvDirs.PLAYLISTS, file) { chunks ->
                     M3uParser.read(linesOf(chunks), { url ->
@@ -1038,11 +1111,18 @@ internal object LiveTvRepository {
                         (linkKind == PlaylistLinks.Kind.VOD).also { if (it) vodLinks++ }
                     }) { e ->
                         try {
+                            val groupTitle = e.group?.ifBlank { null } ?: "Uncategorized"
+                            tagOfGroup.getOrPut(groupTitle) { GroupPrefixFilter.detectTag(groupTitle) }
+                                ?.let { tagCounts[it] = (tagCounts[it] ?: 0) + 1 }
+                            // Left out before anything is built for it: less memory, less guide matching.
+                            if (groupFilter != null && !groupFilter.keep(groupTitle, e.name)) {
+                                filteredOut++
+                                return@read
+                            }
                             if (linkKind == PlaylistLinks.Kind.LIVE) liveLinks++ else {
                                 unmarkedLinks++
                                 tail.unmarkedEntry()
                             }
-                            val groupTitle = e.group?.ifBlank { null } ?: "Uncategorized"
                             val baseKey = "${pl.id}|${e.tvgId ?: ""}|${e.name}"
                             var key = baseKey
                             var n = 2
@@ -1086,6 +1166,8 @@ internal object LiveTvRepository {
                 continue
             }
             embeddedEpgUrls[pl.id] = epgUrls
+            saveGroupTags(pl.id, tagCounts)
+            if (filteredOut > 0) REPORT.add("Playlist \"${pl.name}\": channel filter left out $filteredOut channel(s)")
             val hideStrays = prefs.currentSettings().hideStrayEntries && isMarkedPlaylist(liveLinks + vodLinks, unmarkedLinks)
             if (hideStrays) counter = tail.removeStrays(counter) { EPISODE_NAME.containsMatchIn(it) }
             val strays = tail.removed
