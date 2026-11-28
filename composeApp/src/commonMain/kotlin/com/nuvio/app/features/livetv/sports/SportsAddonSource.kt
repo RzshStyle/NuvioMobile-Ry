@@ -140,7 +140,7 @@ internal object SportsAddonSource {
                     score = ADDON_SCORE,
                     how = "From ${a.displayTitle}",
                     program = null,
-                    quality = SportsMatcher.nameQuality(s.info),
+                    quality = SportsMatcher.nameQuality(s.info), fps = SportsMatcher.nameFps(s.info),
                     catchup = false
                 )
             }
@@ -200,7 +200,7 @@ internal object SportsAddonSource {
                 score = ADDON_SCORE,
                 how = "${v.kind.label} · ${v.g.addon.displayTitle}",
                 program = null,
-                quality = SportsMatcher.nameQuality(v.s.info),
+                quality = SportsMatcher.nameQuality(v.s.info), fps = SportsMatcher.nameFps(v.s.info),
                 catchup = false
             )
         }

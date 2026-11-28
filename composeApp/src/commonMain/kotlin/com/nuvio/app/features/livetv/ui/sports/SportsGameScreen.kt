@@ -316,7 +316,10 @@ private fun GameBody(ev: SportsEvent, actions: SportsActions, onPickGame: (Sport
     LaunchedEffect(ev.leagueId, ev.state) {
         if (!hide && league != null && repo.mayHaveTable(league)) runCatching { repo.standings(ev.leagueId) }
     }
-    val grouped = remember(matches) { SportsMatcher.groupCopies(matches) }
+    // Picture order (Sports settings): every stream its own row, so 4K, then 1080p… reads top down.
+    val grouped = remember(matches, settings.sortByPicture) {
+        if (settings.sortByPicture) matches.map { listOf(it) } else SportsMatcher.groupCopies(matches)
+    }
     val strip = remember(known, ev.id, ev.leagueId, ev.startMs) { stripGames(ev, known) }
     // What each channel's guide has on now (for its guide line), checked again every minute.
     val guideKeys = remember(grouped) { grouped.map { it.first().channel }.filter { it.sourceId != SportsAddonSource.SOURCE_ID }.map { it.key } }
@@ -690,7 +693,7 @@ private fun ReplayRow(m: ChannelMatch, sides: List<Side>, onPlay: () -> Unit) {
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s2)) {
             Text(m.channel.name, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(how, m.quality).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = tokens.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(how, m.pictureLabel).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = tokens.colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             tag?.let {
                 SportsBadge(it, if (it == "Full game") tokens.colors.accent.copy(alpha = 0.22f) else tokens.colors.surfaceElevated, if (it == "Full game") tokens.colors.accent else tokens.colors.textSecondary)
             }
@@ -723,7 +726,7 @@ private fun SportsChannelRow(m: ChannelMatch, copies: Int, ev: SportsEvent, use2
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6)) {
                 Text(m.channel.name, style = MaterialTheme.typography.bodyLarge, color = tokens.colors.textPrimary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                m.quality?.let { SportsBadge(it, tokens.colors.surfaceElevated, tokens.colors.textSecondary) }
+                m.pictureLabel?.let { SportsBadge(it, tokens.colors.surfaceElevated, tokens.colors.textSecondary) }
                 if (copies > 1) Text("+${copies - 1}", style = MaterialTheme.typography.labelSmall, color = tokens.colors.textMuted)
             }
             // What the channel's guide says (green: showing it now; amber: something else on), then where it's from.

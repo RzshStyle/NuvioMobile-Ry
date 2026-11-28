@@ -360,7 +360,7 @@ private fun MobileSportsStreamCard(match: ChannelMatch, playing: Boolean, compac
             if (playing || !match.quality.isNullOrBlank()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6), verticalAlignment = Alignment.CenterVertically) {
                     if (playing) SportsBadge("PLAYING", tokens.colors.accent)
-                    match.quality?.takeIf { it.isNotBlank() }?.let { SportsBadge(it, tokens.colors.surface) }
+                    match.pictureLabel?.takeIf { it.isNotBlank() }?.let { SportsBadge(it, tokens.colors.surface) }
                 }
             }
             Text(match.channel.name, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,

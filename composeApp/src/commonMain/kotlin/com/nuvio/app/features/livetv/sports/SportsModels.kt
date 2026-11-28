@@ -167,9 +167,18 @@ data class ChannelMatch(
     val how: String,
     val program: EpgProgram?,
     val quality: String?,
-    val catchup: Boolean
+    val catchup: Boolean,
+    /** Frames per second, from what the channel's or stream's name says ("60fps", "1080p50"). */
+    val fps: Int? = null
 ) {
     val sure: Boolean get() = score >= 80
+
+    /** The picture as one short label: "4K · 60fps", "1080p · 50fps", "720p". */
+    val pictureLabel: String?
+        get() {
+            val q = when (quality) { "FHD" -> "1080p"; "HD" -> "720p"; else -> quality }
+            return listOfNotNull(q, fps?.let { "${it}fps" }).joinToString(" · ").ifBlank { null }
+        }
 }
 
 // ------------------------------------------------------------------ settings and follows
@@ -183,6 +192,8 @@ data class SportsSettings(
     val scoreDelaySeconds: Int = 30,
     val scoreOnInfoBar: Boolean = true,
     val bestChannelFirst: Boolean = true,
+    /** A game's streams in picture order: 4K first (highest frame rate first), then 1080p, 720p, SD. */
+    val sortByPicture: Boolean = true,
     val remindMyTeams: Boolean = true,
     /** Minutes before the start (0 = at the start). */
     val remindMinutes: Int = 15,
@@ -223,6 +234,7 @@ data class SportsSettings(
         .put("scoreDelaySeconds", scoreDelaySeconds)
         .put("scoreOnInfoBar", scoreOnInfoBar)
         .put("bestChannelFirst", bestChannelFirst)
+        .put("sortByPicture", sortByPicture)
         .put("remindMyTeams", remindMyTeams)
         .put("remindMinutes", remindMinutes)
         .put("autoSwitch", autoSwitch)
@@ -255,6 +267,7 @@ data class SportsSettings(
                     scoreDelaySeconds = o.optInt("scoreDelaySeconds", d.scoreDelaySeconds).coerceAtLeast(0),
                     scoreOnInfoBar = o.optBoolean("scoreOnInfoBar", d.scoreOnInfoBar),
                     bestChannelFirst = o.optBoolean("bestChannelFirst", d.bestChannelFirst),
+                    sortByPicture = o.optBoolean("sortByPicture", d.sortByPicture),
                     remindMyTeams = o.optBoolean("remindMyTeams", d.remindMyTeams),
                     remindMinutes = o.optInt("remindMinutes", d.remindMinutes),
                     autoSwitch = o.optBoolean("autoSwitch", d.autoSwitch),

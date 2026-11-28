@@ -1446,7 +1446,7 @@ internal object SportsRepository {
                 for (c in list) h = h * 31 + c.key.hashCode()
                 list.size to h
             }.distinctUntilChanged(),
-            settings.map { listOf(it.networkChannels, it.eventChannels, it.teamChannels, it.leagueChannels, it.blocked, it.bestChannelFirst, it.hiddenLeagues, it.region, it.preferredGroups) }.distinctUntilChanged(),
+            settings.map { listOf(it.networkChannels, it.eventChannels, it.teamChannels, it.leagueChannels, it.blocked, it.bestChannelFirst, it.sortByPicture, it.hiddenLeagues, it.region, it.preferredGroups) }.distinctUntilChanged(),
             follows.map { it.words to it.leagues }.distinctUntilChanged(),
             liveRepo.guideGeneration
         ) { a, b, c, d, e -> listOf(a, b, c, d, e) }
@@ -1689,7 +1689,7 @@ internal object SportsRepository {
                     val old = byChannel[m.channel.key]
                     if (old == null || m.score > old.score) byChannel[m.channel.key] = m
                 }
-                next[id] = SportsMatcher.sortMatches(byChannel.values.toList(), s.bestChannelFirst, rank).take(40)
+                next[id] = SportsMatcher.sortMatches(byChannel.values.toList(), s.bestChannelFirst, rank, s.sortByPicture).take(40)
             }
             next
         }

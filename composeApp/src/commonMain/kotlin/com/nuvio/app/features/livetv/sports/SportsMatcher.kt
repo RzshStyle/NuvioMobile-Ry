@@ -403,6 +403,7 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
                         how = f.how,
                         program = f.program,
                         quality = input.quality[ch.key] ?: nameQuality(ch.name),
+                        fps = nameFps(ch.name),
                         catchup = ch.catchup != null && CatchupUrlBuilder.isAvailable(ch.catchup, f.program?.startMs ?: ev.startMs, input.now)
                     )
                 }
@@ -410,7 +411,7 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
             // Every channel the guide has for it (FHD/HD/SD copies are folded into one row on the
             // game page, other regions under "+ N from other regions"), so nothing the guide shows
             // is left out. 40 is only a guard against a runaway list; it costs no extra searching.
-            out[eventId] = sortMatches(list, input.settings.bestChannelFirst, rank).take(40)
+            out[eventId] = sortMatches(list, input.settings.bestChannelFirst, rank, input.settings.sortByPicture).take(40)
         }
         // Events that run for days (golf, race weekends): what was looked for and found, for the report.
         val multi = teamEvents.filter { it.id in noStart }.joinToString(" | ") { ev ->
@@ -919,6 +920,21 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
             }
         }
 
+        private val FPS_WORD = Regex("""(?i)(?:\b|_)(\d{2,3})\s?(?:fps|p\b)|(?:\d{3,4}[pi])(\d{2,3})\b|@\s?(\d{2,3})\b""")
+
+        /** The frame rate a stream's name or description says ("60fps", "1080p50", "@60"), or null. */
+        fun nameFps(name: String): Int? {
+            for (m in FPS_WORD.findAll(name)) {
+                val raw = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: continue
+                // "720p" / "1080p" are sizes, not rates: only plausible frame rates count.
+                val v = raw.toIntOrNull() ?: continue
+                val word = m.value.lowercase()
+                if (word.endsWith("p") && !word.contains("fps") && v !in setOf(24, 25, 30, 50, 60)) continue
+                if (v in 20..240) return v
+            }
+            return null
+        }
+
         fun qualityRank(q: String?): Int = when (q) {
             "4K" -> 4; "FHD" -> 3; "HD" -> 2; "SD" -> 1; else -> 2
         }
@@ -1022,13 +1038,30 @@ internal class SportsMatcher(private val db: GuideSearch = GuideSearch.Store) {
             }
         }
 
-        fun sortMatches(list: List<ChannelMatch>, bestFirst: Boolean, rank: (LiveChannel) -> Int = { 0 }): List<ChannelMatch> {
+        fun sortMatches(
+            list: List<ChannelMatch>,
+            bestFirst: Boolean,
+            rank: (LiveChannel) -> Int = { 0 },
+            /** Picture order: 4K 120, 4K 60, 4K 30, then 1080p from the highest frame rate down, and so on. */
+            byPicture: Boolean = false
+        ): List<ChannelMatch> {
             fun band(score: Int) = when {
                 score >= 150 -> 3
                 score >= 80 -> 2
                 score >= 55 -> 1
                 else -> 0
             }
+            // Your own picks stay on top, then the channels showing it, best picture first;
+            // the guesses after them, also best picture first.
+            if (byPicture) return list.sortedWith(
+                compareByDescending<ChannelMatch> { if (band(it.score) == 3) 1 else 0 }
+                    .thenByDescending { if (it.sure) 1 else 0 }
+                    .thenByDescending { qualityRank(it.quality) }
+                    .thenByDescending { it.fps ?: 0 }
+                    .thenByDescending { rank(it.channel) }
+                    .thenByDescending { it.score }
+                    .thenBy { it.channel.name.length }
+            )
             // Your own picks first; then your groups and region; then how sure and how good.
             return if (bestFirst) list.sortedWith(
                 compareByDescending<ChannelMatch> { if (band(it.score) == 3) 1 else 0 }

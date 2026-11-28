@@ -420,6 +420,8 @@ internal fun SportsSettingsSheet(settings: SportsSettings, onDismiss: () -> Unit
         SettingsGroup(isTablet = false) {
             SettingsSwitchRow(title = stringResource(Res.string.livetv_sports_hide_scores), description = stringResource(Res.string.livetv_sports_hide_scores_description), checked = settings.hideScores, isTablet = false, onCheckedChange = { on -> update { it.copy(hideScores = on) } })
             SettingsGroupDivider(isTablet = false)
+            SettingsSwitchRow(title = "Sort streams by picture", description = "Each stream on its own row with its source, quality and frame rate: 4K first (120, 60, then 30fps), then 1080p from the highest frame rate down", checked = settings.sortByPicture, isTablet = false, onCheckedChange = { on -> update { it.copy(sortByPicture = on) } })
+            SettingsGroupDivider(isTablet = false)
             SettingsSwitchRow(title = stringResource(Res.string.livetv_sports_only_my_channels), description = stringResource(Res.string.livetv_sports_only_my_channels_description), checked = settings.onlyOnMyChannels, isTablet = false, onCheckedChange = { on -> update { it.copy(onlyOnMyChannels = on) } })
             SettingsGroupDivider(isTablet = false)
             SettingsNavigationRow(title = stringResource(Res.string.livetv_sports_region), description = SportsCatalog.regionName(SportsCatalog.regionOf(settings)), isTablet = false, onClick = { pickRegion = true })
